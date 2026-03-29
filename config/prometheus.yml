@@ -1,0 +1,76 @@
+# =============================================================================
+# Configuration Prometheus pour MinIO Monitoring
+# À ajouter dans votre prometheus.yml
+# =============================================================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # ---------------------------------------------------------------------------
+  # MinIO Cluster Metrics
+  # ---------------------------------------------------------------------------
+  - job_name: 'minio-cluster'
+    metrics_path: /minio/v2/metrics/cluster
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true  # Retirer en production avec vrais certs
+    static_configs:
+      - targets:
+          - 's3.yourdomain.com'
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'minio-cluster'
+
+  # ---------------------------------------------------------------------------
+  # MinIO Node Metrics (par nœud)
+  # ---------------------------------------------------------------------------
+  - job_name: 'minio-nodes'
+    metrics_path: /minio/v2/metrics/node
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets:
+          - 's3.yourdomain.com'
+
+  # ---------------------------------------------------------------------------
+  # MinIO Bucket Metrics
+  # ---------------------------------------------------------------------------
+  - job_name: 'minio-buckets'
+    metrics_path: /minio/v2/metrics/bucket
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets:
+          - 's3.yourdomain.com'
+
+  # ---------------------------------------------------------------------------
+  # MinIO Resource Metrics
+  # ---------------------------------------------------------------------------
+  - job_name: 'minio-resource'
+    metrics_path: /minio/v2/metrics/resource
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets:
+          - 's3.yourdomain.com'
+
+  # ---------------------------------------------------------------------------
+  # Traefik Metrics
+  # ---------------------------------------------------------------------------
+  - job_name: 'traefik'
+    static_configs:
+      - targets:
+          - 'traefik:8080'
+
+
+# =============================================================================
+# Règles d'alerte recommandées (alerting rules)
+# =============================================================================
+rule_files:
+  - 'minio_alerts.yml'

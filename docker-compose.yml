@@ -1,0 +1,239 @@
+# =============================================================================
+# MinIO Distributed Cluster - Production Configuration
+# Architecture: 4 nœuds avec Erasure Coding (EC:2) pour haute disponibilité
+# Reverse Proxy: Traefik avec TLS automatique (Let's Encrypt)
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # TRAEFIK - Reverse Proxy avec TLS
+  # ---------------------------------------------------------------------------
+  traefik:
+    image: traefik:v3.0
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      # Redirection HTTP -> HTTPS
+      - "--entrypoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entryPoint.scheme=https"
+      # Let's Encrypt - Décommenter pour production
+      # - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      # - "--certificatesresolvers.letsencrypt.acme.email=admin@yourdomain.com"
+      # - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      # Certificats auto-signés pour dev/test
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      # Métriques Prometheus
+      - "--metrics.prometheus=true"
+      - "--metrics.prometheus.buckets=0.1,0.3,1.2,5.0"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:8080"  # Dashboard Traefik (protéger en production)
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./certs:/etc/traefik/certs:ro
+      - ./config/traefik:/etc/traefik/dynamic:ro
+      - traefik-letsencrypt:/letsencrypt
+    networks:
+      - minio-net
+    labels:
+      - "traefik.enable=true"
+
+  # ---------------------------------------------------------------------------
+  # MinIO Node 1
+  # ---------------------------------------------------------------------------
+  minio1:
+    image: minio/minio:RELEASE.2024-01-29T03-56-32Z
+    container_name: minio1
+    hostname: minio1
+    restart: unless-stopped
+    command: server --console-address ":9001" http://minio{1...4}/data{1...2}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123!}
+      # Prometheus metrics
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_PROMETHEUS_URL: http://prometheus:9090
+      # Optimisations pour vidéos volumineuses
+      MINIO_API_REQUESTS_MAX: 1000
+      MINIO_API_REQUESTS_DEADLINE: 10m
+      # Scanner désactivé pour performance
+      MINIO_SCANNER_SPEED: slowest
+    volumes:
+      - minio1-data1:/data1
+      - minio1-data2:/data2
+    networks:
+      - minio-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      # API S3 (port 9000)
+      - "traefik.http.routers.minio-api.rule=Host(`s3.yourdomain.com`)"
+      - "traefik.http.routers.minio-api.entrypoints=websecure"
+      - "traefik.http.routers.minio-api.tls=true"
+      - "traefik.http.routers.minio-api.service=minio-api"
+      - "traefik.http.services.minio-api.loadbalancer.server.port=9000"
+      - "traefik.http.services.minio-api.loadbalancer.passhostheader=true"
+      # Console Web (port 9001)
+      - "traefik.http.routers.minio-console.rule=Host(`console.yourdomain.com`)"
+      - "traefik.http.routers.minio-console.entrypoints=websecure"
+      - "traefik.http.routers.minio-console.tls=true"
+      - "traefik.http.routers.minio-console.service=minio-console"
+      - "traefik.http.services.minio-console.loadbalancer.server.port=9001"
+
+  # ---------------------------------------------------------------------------
+  # MinIO Node 2
+  # ---------------------------------------------------------------------------
+  minio2:
+    image: minio/minio:RELEASE.2024-01-29T03-56-32Z
+    container_name: minio2
+    hostname: minio2
+    restart: unless-stopped
+    command: server --console-address ":9001" http://minio{1...4}/data{1...2}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123!}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_API_REQUESTS_MAX: 1000
+      MINIO_API_REQUESTS_DEADLINE: 10m
+      MINIO_SCANNER_SPEED: slowest
+    volumes:
+      - minio2-data1:/data1
+      - minio2-data2:/data2
+    networks:
+      - minio-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # MinIO Node 3
+  # ---------------------------------------------------------------------------
+  minio3:
+    image: minio/minio:RELEASE.2024-01-29T03-56-32Z
+    container_name: minio3
+    hostname: minio3
+    restart: unless-stopped
+    command: server --console-address ":9001" http://minio{1...4}/data{1...2}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123!}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_API_REQUESTS_MAX: 1000
+      MINIO_API_REQUESTS_DEADLINE: 10m
+      MINIO_SCANNER_SPEED: slowest
+    volumes:
+      - minio3-data1:/data1
+      - minio3-data2:/data2
+    networks:
+      - minio-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # ---------------------------------------------------------------------------
+  # MinIO Node 4
+  # ---------------------------------------------------------------------------
+  minio4:
+    image: minio/minio:RELEASE.2024-01-29T03-56-32Z
+    container_name: minio4
+    hostname: minio4
+    restart: unless-stopped
+    command: server --console-address ":9001" http://minio{1...4}/data{1...2}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123!}
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+      MINIO_API_REQUESTS_MAX: 1000
+      MINIO_API_REQUESTS_DEADLINE: 10m
+      MINIO_SCANNER_SPEED: slowest
+    volumes:
+      - minio4-data1:/data1
+      - minio4-data2:/data2
+    networks:
+      - minio-net
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+# =============================================================================
+# VOLUMES PERSISTANTS
+# =============================================================================
+volumes:
+  # En production, utiliser des volumes avec driver local et chemins dédiés
+  # ou des volumes NFS/iSCSI pour de vraies performances
+  minio1-data1:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk1/minio1-data1
+  minio1-data2:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk2/minio1-data2
+  minio2-data1:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk3/minio2-data1
+  minio2-data2:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk4/minio2-data2
+  minio3-data1:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk5/minio3-data1
+  minio3-data2:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk6/minio3-data2
+  minio4-data1:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk7/minio4-data1
+  minio4-data2:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/disk8/minio4-data2
+  traefik-letsencrypt:
+
+# =============================================================================
+# NETWORK
+# =============================================================================
+networks:
+  minio-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

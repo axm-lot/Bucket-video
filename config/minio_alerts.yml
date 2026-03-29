@@ -1,0 +1,66 @@
+# =============================================================================
+# Alertes Prometheus pour MinIO
+# =============================================================================
+
+groups:
+  - name: minio_alerts
+    rules:
+      # Alerte si un nœud est down
+      - alert: MinIONodeDown
+        expr: minio_cluster_nodes_offline_total > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO node(s) offline"
+          description: "{{ $value }} nœud(s) MinIO sont hors ligne depuis 5 minutes."
+
+      # Alerte si l'espace disque est faible
+      - alert: MinIODiskSpaceLow
+        expr: (minio_cluster_capacity_usable_free_bytes / minio_cluster_capacity_usable_total_bytes) * 100 < 15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MinIO disk space low"
+          description: "Espace disque disponible sous 15% ({{ $value | printf \"%.1f\" }}%)."
+
+      # Alerte si trop d'erreurs API
+      - alert: MinIOHighErrorRate
+        expr: rate(minio_s3_requests_errors_total[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High MinIO API error rate"
+          description: "Plus de 10 erreurs/sec sur l'API MinIO."
+
+      # Alerte si latence élevée
+      - alert: MinIOHighLatency
+        expr: histogram_quantile(0.95, rate(minio_s3_requests_ttfb_seconds_bucket[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High MinIO latency"
+          description: "Latence P95 > 1s sur les requêtes MinIO."
+
+      # Alerte si disque en panne
+      - alert: MinIODiskOffline
+        expr: minio_cluster_drive_offline_total > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO drive(s) offline"
+          description: "{{ $value }} disque(s) MinIO sont hors ligne."
+
+      # Alerte healing en cours
+      - alert: MinIOHealingInProgress
+        expr: minio_heal_objects_total > 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "MinIO healing in progress"
+          description: "Processus de healing en cours depuis 30+ minutes."
